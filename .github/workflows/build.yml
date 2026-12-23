@@ -1,0 +1,44 @@
+name: Build 8265 kexts
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [tahoe, sequoia, sonoma, ventura]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get MacKernelSDK
+        run: |
+          git clone https://github.com/acidanthera/MacKernelSDK
+          git -C MacKernelSDK checkout 3f75008
+
+      - name: Get Lilu DEBUG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo acidanthera/Lilu --pattern '*DEBUG.zip' --output lilu.zip
+          mkdir lilu-tree
+          unzip -q lilu.zip -d lilu-tree
+          cp -R MacKernelSDK lilu-tree/
+
+      - name: Build ForbiddenItlwm
+        run: python3 tools/build.py --target ${{ matrix.target }} --out out
+
+      - name: Build BTLEAdvFixup
+        run: python3 tools/build_btleadv.py --target ${{ matrix.target }} --out out --tree lilu-tree
+
+      - name: Pack
+        run: cd out && zip -qry ../8265-${{ matrix.target }}.zip ForbiddenItlwm.kext BTLEAdvFixup.kext
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kexts-8265-${{ matrix.target }}
+          path: 8265-${{ matrix.target }}.zip
