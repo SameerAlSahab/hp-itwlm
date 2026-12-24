@@ -1,3 +1,6 @@
+<b>Only for AC-8265 with 8000 series airdrop kext</b>
+<p>Under construction!!</p>
+
 <p align="center"><img src="docs/images/icon-512.png" alt="ForbiddenItlwm logo" width="180"></p>
 
 <h1 align="center">ForbiddenItlwm</h1>
