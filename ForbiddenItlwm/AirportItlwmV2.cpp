@@ -253,22 +253,33 @@ extern bool itlAWDLAwStart(uint8_t *out36, uint64_t *nextInUS);
 extern bool itlAWDLAwEnd(uint8_t *out, size_t length);
 // The iwm backend has no scheduler, so it builds the same payloads from its PeerSchedule
 // clock and macOS's own channel plan (ItlIwm.cpp). It registers those builders at attach;
-// the iwx functions above stay the default.
+// the iwx functions above stay the default. The iwm AWDL backend is only compiled with AIRPORT_VTD (Tahoe,
+// Sequoia), so nothing may reference its builders elsewhere: the kext would have an unresolved symbol and not load.
+#ifdef AIRPORT_VTD
 extern bool itlAWDLAwStartIwm(uint8_t *out36, uint64_t *nextInUS);
 extern bool itlAWDLAwEndIwm(uint8_t *out, size_t length);
+#endif
 static bool (*itlAwStartBuilder)(uint8_t *, uint64_t *) = itlAWDLAwStart;
 static bool (*itlAwEndBuilder)(uint8_t *, size_t) = itlAWDLAwEnd;
 void itlAWDLBuildersUseIwm(bool use)
 {
+#ifdef AIRPORT_VTD
     itlAwStartBuilder = use ? itlAWDLAwStartIwm : itlAWDLAwStart;
     itlAwEndBuilder = use ? itlAWDLAwEndIwm : itlAWDLAwEnd;
+#else
+    (void)use;
+#endif
 }
 // True once the iwm backend registered its AW builders (ItlIwm.cpp attach). The changes made in
 // this shared file for iwm (posting AW events through the controller, the copyFrameConfiguration
 // diagnostic properties) are gated on it, so iwx and every default path stay exactly as before.
 static bool itlAWDLIwmActive()
 {
+#ifdef AIRPORT_VTD
     return itlAwStartBuilder == itlAWDLAwStartIwm;
+#else
+    return false;
+#endif
 }
 static int itlAwStartState;   // 0 not read yet, 1 off, 2 on
 static IOTimerEventSource *itlAwStartTimer;
@@ -3502,7 +3513,7 @@ static void itlAwStartCountRC(IOReturn rc)
     }
 }
 
-#if defined(AIRPORT_WCL) || __IO80211_TARGET == __MAC_13_0
+#if defined(AIRPORT_WCL)
 // Only iwm routes the AW events through the controller: its builder runs on the driver's own
 // work loop and the kernel's peer manager only hears the controller-level postMessage (this is
 // what fixes "Did not get AW start event" on 9560). iwx stays on the interface's own postMessage.
@@ -3513,8 +3524,7 @@ static void itlAwStartCountRC(IOReturn rc)
         static_cast<ItlAWDLInterface *>((self)->fAWDLInterface)->postMessage((msg), (data), (len), false); \
 } while (0)
 #else
-// Sonoma's IO80211FamilyV2 headers expose no IO80211Controller postMessage(interface, ...)
-// overload, so post on the AWDL interface object directly there.
+// Sonoma and Ventura have no iwm AWDL backend, so post on the AWDL interface object directly there.
 #define ITL_AW_POST(self, msg, data, len) do { \
     if ((self)->fAWDLInterface) \
         static_cast<ItlAWDLInterface *>((self)->fAWDLInterface)->postMessage((msg), (data), (len), false); \

@@ -85,7 +85,10 @@ __attribute__((visibility("hidden"))) int _kext_apple_cc=__APPLE_CC__;
     own={m.group(1) for m in re.finditer(r'\(__DATA,__const\) (?:non-)?external __ZTV(\d+[A-Za-z_]\w*)$',defined,re.M)}
     undefined=subprocess.run(['nm','-u',exe],capture_output=True,text=True,check=True).stdout.split()
     missing=[u for u in undefined if any(u.startswith(('__ZN'+c,'__ZNK'+c)) for c in own)]
-    if missing:print('--- undefined methods of this kext\'s own classes:\n'+'\n'.join(missing));raise SystemExit(1)
+    # The same for the driver's own free functions and globals (an iwm AWDL function referenced by a target that
+    # doesn't compile it stopped the Sonoma and Ventura kexts from loading).
+    missing+=[u for u in undefined if re.match(r'__Z\d+itl|_(itl|iwm_|ieee80211_)',u)]
+    if missing:print('--- undefined symbols of this kext\'s own code:\n'+'\n'.join(missing));raise SystemExit(1)
     p=plistlib.loads((R/'ForbiddenItlwm/WCL/Info.plist').read_bytes())
     def sub(v):
         if isinstance(v,dict):return {k:sub(x) for k,x in v.items()}
