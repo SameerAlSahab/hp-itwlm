@@ -4575,7 +4575,7 @@ iwm_start(struct _ifnet *ifp)
 //        if (that->outputThreadSignal) {
 //            semaphore_signal(that->outputThreadSignal);
 //        }
-#ifdef AIRPORT_WCL
+#if defined(AIRPORT_WCL) || defined(AIRPORT_VTD)
     that->getMainCommandGate()->runAction(_iwm_start_task, &that->com.sc_ic.ic_ac.ac_if);
 #else
     that->getMainCommandGate()->attemptAction(_iwm_start_task, &that->com.sc_ic.ic_ac.ac_if);
