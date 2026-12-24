@@ -856,6 +856,9 @@ iwm_load_firmware_7000(struct iwm_softc *sc, enum iwm_ucode_type ucode_type)
         data = fws->fw_sect[i].fws_data;
         dlen = fws->fw_sect[i].fws_len;
         offset = fws->fw_sect[i].fws_devoff;
+        if (offset == IWM_CPU1_CPU2_SEPARATOR_SECTION ||
+            offset == IWM_PAGING_SEPARATOR_SECTION)
+            break;
         if (dlen > sc->sc_fwdmasegsz) {
             err = EFBIG;
         } else
@@ -987,9 +990,10 @@ int ItlIwm::
 iwm_load_firmware(struct iwm_softc *sc, enum iwm_ucode_type ucode_type)
 {
     XYLog("%s\n", __FUNCTION__);
-    int err/*, w*/;
+    int err = 0;
     
     sc->sc_uc.uc_intr = 0;
+    sc->sc_uc.uc_ok = 0;
     
     if (sc->sc_device_family >= IWM_DEVICE_FAMILY_8000)
         err = iwm_load_firmware_8000(sc, ucode_type);
@@ -1000,11 +1004,15 @@ iwm_load_firmware(struct iwm_softc *sc, enum iwm_ucode_type ucode_type)
         return err;
     
     /* wait for the firmware to load */
-//    for (w = 0; !sc->sc_uc.uc_intr && w < 10; w++) {
-//        err = tsleep_nsec(&sc->sc_uc, 0, "iwmuc", MSEC_TO_NSEC(100));
-//    }
-    err = tsleep_nsec(&sc->sc_uc, 0, "iwmuc", SEC_TO_NSEC(1));
-    if (err || !sc->sc_uc.uc_ok)
+    if (!sc->sc_uc.uc_intr)
+        err = tsleep_nsec(&sc->sc_uc, 0, "iwmuc", SEC_TO_NSEC(1));
+    if (err == EWOULDBLOCK && sc->sc_uc.uc_intr)
+        err = 0;
+    if (!err && !sc->sc_uc.uc_intr)
+        err = EWOULDBLOCK;
+    if (!err && !sc->sc_uc.uc_ok)
+        err = EIO;
+    if (err)
         XYLog("%s: could not load firmware\n", DEVNAME(sc));
     
     return err;
@@ -1111,7 +1119,7 @@ int ItlIwm::
 iwm_run_init_mvm_ucode(struct iwm_softc *sc, int justnvm)
 {
     XYLog("%s justnvm=%d\n", __FUNCTION__, justnvm);
-    const int wait_flags = (IWM_INIT_COMPLETE | IWM_CALIB_COMPLETE);
+    const int wait_flags = IWM_INIT_COMPLETE;
     int err;
     
     if ((sc->sc_flags & IWM_FLAG_RFKILL) && !justnvm) {
@@ -1168,16 +1176,14 @@ iwm_run_init_mvm_ucode(struct iwm_softc *sc, int justnvm)
         return err;
     
     /*
-     * Nothing to do but wait for the init complete and phy DB
-     * notifications from the firmware.
+     * PHY DB entries are collected as they arrive; INIT_COMPLETE ends calibration.
      */
-//    while ((sc->sc_init_complete & wait_flags) != wait_flags) {
-//        err = tsleep_nsec(&sc->sc_init_complete, 0, "iwminit",
-//                          SEC_TO_NSEC(2));
-//        if (err)
-//            break;
-//    }
-    err = tsleep_nsec(&sc->sc_init_complete, 0, "iwminit", SEC_TO_NSEC(2));
+    if ((sc->sc_init_complete & wait_flags) != wait_flags)
+        err = tsleep_nsec(&sc->sc_init_complete, 0, "iwminit", SEC_TO_NSEC(2));
+    if (err == EWOULDBLOCK && (sc->sc_init_complete & wait_flags) == wait_flags)
+        err = 0;
+    if (!err && (sc->sc_init_complete & wait_flags) != wait_flags)
+        err = EWOULDBLOCK;
     
     return err;
 }

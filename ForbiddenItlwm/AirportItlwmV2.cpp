@@ -5368,40 +5368,44 @@ IOReturn AirportItlwm::setWakeOnMagicPacket(bool active)
     return kIOReturnSuccess;
 }
 
-static void handleSetPowerStateOff(thread_call_param_t param0,
-                             thread_call_param_t param1)
+static IOReturn setPowerStateOffGated(OSObject *owner, void *, void *, void *, void *)
 {
-    AirportItlwm *self = (AirportItlwm *)param0;
-
-    if (param1 == 0)
-    {
-        self->getCommandGate()->runAction((IOCommandGate::Action)
-                                           handleSetPowerStateOff,
-                                           (void *) 1);
-    }
-    else
-    {
-        self->setPowerStateOff();
-        self->release();
-    }
+    AirportItlwm *self = OSDynamicCast(AirportItlwm, owner);
+    if (!self)
+        return kIOReturnBadArgument;
+    self->setPowerStateOff();
+    return kIOReturnSuccess;
 }
 
-static void handleSetPowerStateOn(thread_call_param_t param0,
-                            thread_call_param_t param1)
+static IOReturn setPowerStateOnGated(OSObject *owner, void *, void *, void *, void *)
 {
-    AirportItlwm *self = (AirportItlwm *) param0;
+    AirportItlwm *self = OSDynamicCast(AirportItlwm, owner);
+    if (!self)
+        return kIOReturnBadArgument;
+    self->setPowerStateOn();
+    return kIOReturnSuccess;
+}
 
-    if (param1 == 0)
-    {
-        self->getCommandGate()->runAction((IOCommandGate::Action)
-                                           handleSetPowerStateOn,
-                                           (void *) 1);
-    }
-    else
-    {
-        self->setPowerStateOn();
-        self->release();
-    }
+static void handleSetPowerStateOff(thread_call_param_t param0, thread_call_param_t param1)
+{
+    AirportItlwm *self = (AirportItlwm *)param0;
+    if (!self)
+        return;
+    IOCommandGate *gate = self->getCommandGate();
+    if (!gate || gate->runAction(setPowerStateOffGated) != kIOReturnSuccess)
+        XYLog("%s: runAction failed\n", __FUNCTION__);
+    self->release();
+}
+
+static void handleSetPowerStateOn(thread_call_param_t param0, thread_call_param_t param1)
+{
+    AirportItlwm *self = (AirportItlwm *)param0;
+    if (!self)
+        return;
+    IOCommandGate *gate = self->getCommandGate();
+    if (!gate || gate->runAction(setPowerStateOnGated) != kIOReturnSuccess)
+        XYLog("%s: runAction failed\n", __FUNCTION__);
+    self->release();
 }
 
 IOReturn AirportItlwm::registerWithPolicyMaker(IOService *policyMaker)

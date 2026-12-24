@@ -470,8 +470,8 @@ iwm_reorder_timer_expired(void *arg)
          * pointing to the first unexpired frame - modify reorder timeout
          * accordingly.
          */
-        timeout_add_usec(&buf->reorder_timer,
-                         RX_REORDER_BUF_TIMEOUT_MQ_USEC);
+        timersub(&expiry, &now, &timeout);
+        timeout_add_msec(&buf->reorder_timer, (timeout.tv_usec + 999) / 1000);
     }
     
     splx(s);
@@ -4411,7 +4411,7 @@ iwm_init_hw(struct iwm_softc *sc)
                                     IWM_CMD_ASYNC, sizeof(on), &on);
         XYLog("%s: LED command sent (%d)\n", DEVNAME(sc), lerr);
     }
-
+    
 err:
     iwm_nic_unlock(sc);
     return err;

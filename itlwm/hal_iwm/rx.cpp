@@ -778,8 +778,9 @@ iwm_release_frames(struct iwm_softc *sc, struct ieee80211_node *ni,
     
 set_timer:
     if (reorder_buf->num_stored && !reorder_buf->removed) {
-        timeout_add_usec(&reorder_buf->reorder_timer,
-                         RX_REORDER_BUF_TIMEOUT_MQ_USEC);
+        // New frames must not postpone a gap that is already being timed.
+        if (!timeout_pending(&reorder_buf->reorder_timer))
+            timeout_add_usec(&reorder_buf->reorder_timer, RX_REORDER_BUF_TIMEOUT_MQ_USEC);
     } else
         timeout_del(&reorder_buf->reorder_timer);
 }
@@ -999,12 +1000,12 @@ iwm_rx_reorder(struct iwm_softc *sc, mbuf_t m, int chanidx,
         entries[index].rate_n_flags = rate_n_flags;
         entries[index].device_timestamp = device_timestamp;
         memcpy(&entries[index].rxi, rxi, sizeof(entries[index].rxi));
+        getmicrouptime(&entries[index].reorder_time);
     }
     
     /* put in reorder buffer */
     ml_enqueue(&entries[index].frames, m);
     buffer->num_stored++;
-    getmicrouptime(&entries[index].reorder_time);
     
     if (is_amsdu) {
         buffer->last_amsdu = sn;
@@ -1024,6 +1025,8 @@ iwm_rx_reorder(struct iwm_softc *sc, mbuf_t m, int chanidx,
      */
     if (!is_amsdu || last_subframe)
         iwm_release_frames(sc, ni, rxba, buffer, nssn, ml);
+    else if (!timeout_pending(&buffer->reorder_timer))
+        timeout_add_usec(&buffer->reorder_timer, RX_REORDER_BUF_TIMEOUT_MQ_USEC);
     
     ieee80211_release_node(ic, ni);
     return 1;
@@ -1247,7 +1250,8 @@ iwm_rx_mpdu_mq(struct iwm_softc *sc, mbuf_t m, void *pktdata,
     rssi = MIN(rssi, ic->ic_max_rssi);    /* clip to max. 100% */
     
     rxi.rxi_rssi = rssi;
-    rxi.rxi_tstamp = le64toh(desc->v1.tsf_on_air_rise);
+    if (!(phy_info & IWM_RX_MPDU_PHY_TSF_OVERLOAD))
+        rxi.rxi_tstamp = (uint32_t)le64toh(desc->v1.tsf_on_air_rise);
     rxi.rxi_chan = chanidx;
     
     if (iwm_rx_reorder(sc, m, chanidx, desc,
@@ -1567,17 +1571,17 @@ iwm_rx_pkt(struct iwm_softc *sc, struct iwm_rx_data *data, struct mbuf_list *ml)
                 break;
                 
             case IWM_SCAN_OFFLOAD_COMPLETE: {
+                if (!IWM_NOTIF_FITS(pkt, struct iwm_periodic_scan_complete))
+                    break;
                 struct iwm_periodic_scan_complete *notif;
                 SYNC_RESP_STRUCT(notif, pkt, struct iwm_periodic_scan_complete *);
+                if (notif->status == IWM_SCAN_OFFLOAD_COMPLETED)
+                    iwm_endscan(sc);
                 break;
             }
-                
-            case IWM_SCAN_ITERATION_COMPLETE: {
-                struct iwm_lmac_scan_complete_notif *notif;
-                SYNC_RESP_STRUCT(notif, pkt, struct iwm_lmac_scan_complete_notif *);
-                iwm_endscan(sc);
+
+            case IWM_SCAN_ITERATION_COMPLETE:
                 break;
-            }
                 
             case IWM_SCAN_COMPLETE_UMAC: {
                 struct iwm_umac_scan_complete *notif;

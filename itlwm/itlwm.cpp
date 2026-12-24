@@ -73,11 +73,17 @@ IOService* itlwm::probe(IOService *provider, SInt32 *score)
     if (!device) {
         return NULL;
     }
-    // This build is intentionally restricted to Intel 8000-series Wireless-AC 8265.
-    // Do not probe the newer iwx or older iwn HAL families.
-    if (ItlIwm::iwm_match(device)) {
+    if (ItlIwx::iwx_match(device)) {
+        isMatch = true;
+        fHalService = new ItlIwx;
+    }
+    if (!isMatch && ItlIwm::iwm_match(device)) {
         isMatch = true;
         fHalService = new ItlIwm;
+    }
+    if (!isMatch && ItlIwn::iwn_match(device)) {
+        isMatch = true;
+        fHalService = new ItlIwn;
     }
     if (isMatch) {
         device->findPCICapability(PCI_CAP_ID_MSIX, &msixCap);
